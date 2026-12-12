@@ -20,6 +20,11 @@ from agent_wake.events import write_record
 from agent_wake.fallback import ChannelRead
 from agent_wake.journal import Journal
 
+pytestmark = pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="fallback waits on pipe handles, which Windows selectors do not support",
+)
+
 
 def stamp(value):
     return datetime.fromtimestamp(value, timezone.utc).isoformat()
