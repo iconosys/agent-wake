@@ -189,7 +189,7 @@ def test_healthy_loop_blocks_without_delivery_or_channel_reads(host, monkeypatch
     rounds = []
 
     def fake_wait(handles, deadline):
-        assert handles and deadline is None
+        assert handles and 0 < deadline <= 300
         rounds.append(host.clock.now)
         host.clock.now += 100
         if len(rounds) == 100:
@@ -212,6 +212,50 @@ def test_fallback_transitions_on_fault_and_off_on_health(host):
         for row in host.journal.read()
         if row["event"].startswith("fallback-")
     ] == ["fallback-on", "fallback-off"]
+
+
+@pytest.mark.parametrize("modified_at", [699, 1001])
+def test_stale_or_future_health_never_suppresses_fallback(
+    host, monkeypatch, modified_at
+):
+    host.clock.now = 1000
+    host.health("healthy")
+    health_file = host.root / "sessions/demo/health.json"
+    os.utime(health_file, (modified_at, modified_at))
+    monkeypatch.setattr(
+        fallback, "_health_clock", lambda: host.clock.now, raising=False
+    )
+
+    assert host.cli() == 0
+    assert host.provider.calls == [("demo", None)]
+
+
+def test_stale_event_health_activates_fallback_without_a_doorbell(host, monkeypatch):
+    host.health("healthy")
+    health_file = host.root / "sessions/demo/health.json"
+    os.utime(health_file, (host.clock.now, host.clock.now))
+    monkeypatch.setattr(
+        fallback, "_health_clock", lambda: host.clock.now, raising=False
+    )
+    driver = Driver()
+    host.register(
+        "clients", "example", lambda table, root: Adapter(PaneSurface(driver))
+    )
+    waits = []
+
+    def advance(handles, timeout):
+        waits.append(timeout)
+        if len(waits) == 1:
+            assert timeout is not None and 0 < timeout <= 300
+            assert not host.provider.calls
+            host.clock.now += timeout
+            return []
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(fallback, "wait_readable", advance)
+    assert host.cli(once=False) == 0
+    assert host.provider.calls == [("demo", None)]
+    assert any(row["event"] == "delivered" for row in host.journal.read())
 
 
 def test_codex_queue_expiry_survives_restarts(host, tmp_path):
@@ -514,7 +558,7 @@ def test_native_health_change_wakes_continuous_run(host, monkeypatch):
 
     monkeypatch.setattr(fallback, "wait_readable", signal_then_wait)
     assert host.cli(once=False) == 0
-    assert calls == [None, None]
+    assert 0 < calls[0] <= 300 and calls[1] is None
     assert host.provider.calls == [("demo", None)]
     assert host.journal.read()[0]["event"] == "fallback-on"
 

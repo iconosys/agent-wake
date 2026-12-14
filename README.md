@@ -171,11 +171,14 @@ interrupted invocation gets the same grace period before advancing.
 
 The default health reader looks at `sessions/<slug>/health.json` under the state root.
 It expects `{"schema":"agent-wake/health/1","event_path":{"state":"healthy"}}` and
-treats missing or unreadable evidence as `unknown`. The runner watches those files and
+treats missing, unreadable, future-dated, or more than 300-second-old evidence as
+`unknown`. The producer must refresh health evidence while it is alive, for example
+by including a changing observation timestamp in each atomic record. The runner
+arms the evidence expiry even when no other event arrives, and watches those files and
 the state's `fallback-notify/` directory. Host providers and custom health readers
 publish a filesystem notification there when their inputs change, for example by
 atomically publishing a new doorbell file. With every event path healthy, the runner
-arms no deadline and makes no channel or delivery calls. On an unhealthy path it reads
+makes no channel or delivery calls. On an unhealthy path it reads
 providers at startup, after notifications and at an armed queue or pause deadline.
 
 Providers return `agent-wake/item/1` records with a stable source and item ID and
