@@ -325,6 +325,35 @@ def test_transient_provider_failure_retries_without_a_doorbell(host, monkeypatch
     assert any(row["event"] == "delivered" for row in host.journal.read())
 
 
+def test_cursor_gap_retries_rescan_without_a_doorbell(host, monkeypatch):
+    driver = Driver()
+    host.register(
+        "clients", "example", lambda table, root: Adapter(PaneSurface(driver))
+    )
+    pending = host.provider.pending
+    calls = []
+
+    def gap_once(slug, cursor):
+        calls.append(cursor)
+        if len(calls) == 1:
+            return ChannelRead([], "invalid-cursor", cursor_gap=True)
+        return pending(slug, cursor)
+
+    host.provider.pending = gap_once
+
+    def advance(handles, timeout):
+        if len(calls) == 1:
+            assert timeout is not None and 0 < timeout <= 60
+            host.clock.now += timeout
+            return []
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(fallback, "wait_readable", advance)
+    assert host.cli(once=False) == 0
+    assert calls == [None, None]
+    assert any(row["event"] == "delivered" for row in host.journal.read())
+
+
 def test_pause_expires_on_armed_deadline(host, monkeypatch):
     host.configure(
         extra="[fallback.pause]\nowner='operator'\nreason='maintenance'\n"

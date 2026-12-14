@@ -181,8 +181,8 @@ providers at startup, after notifications and at an armed queue or pause deadlin
 Providers return `agent-wake/item/1` records with a stable source and item ID and
 offset-aware timestamps. `ChannelRead.next_cursor` must be JSON-serializable. The
 runner persists it after journaling the observations. A successful read with a
-cursor gap records the gap and resets the cursor for the next notification. Failed
-reads leave their existing cursor intact.
+cursor gap records the gap and schedules a rescan from the reset cursor. Failed
+reads leave their existing cursor intact and are retried while fallback is active.
 
 The append-only `sessions/<slug>/journal.jsonl` holds observations, delivery results
 and fallback transitions. Use `Journal.append` to record a `delivered` receipt from
