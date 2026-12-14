@@ -55,7 +55,9 @@ class Pause(TypedDict):
 _STATES = {"healthy", "degraded", "faulted", "unknown"}
 _GROUPS = ("clients", "channel_providers", "health_readers")
 _SOURCE_RETRY_S = 30
+_HEALTH_MAX_AGE_S = 300
 _clock = time.time
+_health_clock = time.time
 
 
 def _read_json(path):
@@ -68,11 +70,25 @@ class FileEventPathReader:
     def __init__(self, _config, root):
         self.root = root
 
+    def expires_in(self, slug):
+        path = Journal(self.root, slug).path.with_name("health.json")
+        try:
+            age = _health_clock() - path.stat().st_mtime
+        except OSError:
+            return 0
+        return self._remaining(age)
+
+    @staticmethod
+    def _remaining(age):
+        return max(0, _HEALTH_MAX_AGE_S - age) if age >= 0 else 0
+
     def state(self, slug):
         path = Journal(self.root, slug).path.with_name("health.json")
         try:
-            record = _read_json(path)
-            if record["schema"] == "agent-wake/health/1":
+            with path.open("rb") as handle:
+                record = json.load(handle)
+                age = _health_clock() - os.fstat(handle.fileno()).st_mtime
+            if record["schema"] == "agent-wake/health/1" and self._remaining(age) > 0:
                 state = record["event_path"]["state"]
                 if state in _STATES:
                     return state
@@ -451,11 +467,21 @@ class _Loop:
         self.next_due = None
         for session in self.sessions:
             state = self._health(session.slug)
+            if state == "healthy" and (
+                expiry := getattr(self.health, "expires_in", None)
+            ):
+                try:
+                    remaining = expiry(session.slug)
+                    if not math.isfinite(remaining):
+                        raise ValueError("invalid health expiry")
+                    self._arm(now + max(0, remaining))
+                except (TypeError, ValueError, OSError):
+                    state = "unknown"
             replay = self.replays[session.slug]
             replay.refresh()
             active = state != "healthy" and not paused
             if paused and state != "healthy":
-                self.next_due = self.pause_due
+                self._arm(self.pause_due)
             if active != replay.active:
                 replay.record(
                     "fallback-on" if active else "fallback-off", now, state=state
