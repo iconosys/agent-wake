@@ -128,7 +128,9 @@ A consumer can test against a fake `agent-wake` that prints those files.
 `fallback run` holds one lock under the state root. It prints a JSON snapshot on startup.
 A competing runner exits 0 silently. `fallback status` prints the same snapshot on demand.
 Each session reports its event path, whether fallback is active, its surfaces in order, and
-an explanation when coverage is unavailable. Both commands take `--config PATH` and use
+an explanation when coverage is unavailable. A session with no configured channel provider is
+uncovered even if a delivery surface exists. Coverage reports configured routes; it does not
+prove that a provider can currently read a channel or that delivery has succeeded. Both commands take `--config PATH` and use
 the same config path selection as `service`. Invalid config or duplicate registrations exit
 2. State or watcher failures exit 1.
 

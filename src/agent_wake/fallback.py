@@ -315,9 +315,21 @@ def _surfaces(chain, session):
 
 
 class _Loop:
-    def __init__(self, root, sessions, health, ladders, providers, queued_max_s, pause):
+    def __init__(
+        self,
+        root,
+        sessions,
+        health,
+        ladders,
+        providers,
+        queued_max_s,
+        pause,
+        *,
+        providers_configured,
+    ):
         self.root, self.sessions = root, sessions
         self.health, self.ladders, self.providers = health, ladders, providers
+        self.providers_configured = providers_configured
         self.queued_max_s, self.pause = queued_max_s, pause
         self.pause_due = _timestamp(pause["until"]) if pause else None
         self.replays = {s.slug: _Replay(Journal(root, s.slug)) for s in sessions}
@@ -336,12 +348,16 @@ class _Loop:
         for session in self.sessions:
             state = self._health(session.slug)
             surfaces, cause = _surfaces(self.ladders[session.slug], session)
+            if surfaces and not self.providers_configured:
+                cause = "no-provider"
             rows.append(
                 dict(
                     slug=session.slug,
                     event_path=state,
                     active=state != "healthy" and not self.paused(now),
-                    coverage="covered" if surfaces else "uncovered",
+                    coverage="covered"
+                    if surfaces and self.providers_configured
+                    else "uncovered",
                     cause=cause,
                     surfaces=[surface.name for surface in surfaces],
                 )
@@ -595,7 +611,14 @@ def _run(args):
                 args.root, table, sessions, points, with_providers=running
             )
             loop = _Loop(
-                args.root, sessions, health, ladders, providers, queued_max_s, pause
+                args.root,
+                sessions,
+                health,
+                ladders,
+                providers,
+                queued_max_s,
+                pause,
+                providers_configured=bool(table.get("providers", [])),
             )
             if running:
                 loop.run(args.once)

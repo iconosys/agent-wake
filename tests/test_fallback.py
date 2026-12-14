@@ -327,6 +327,34 @@ def test_uncovered_status_explains_no_surface(host, capsys, client, cause):
     assert host.provider.calls == [("demo", None)]
 
 
+@pytest.mark.parametrize("action", ["run", "status"])
+def test_status_reports_uncovered_when_no_provider_is_configured(host, capsys, action):
+    host.register(
+        "clients", "example", lambda table, root: Adapter(PaneSurface(Driver()))
+    )
+    host.configure(providers=())
+    host.health("faulted")
+
+    assert host.cli(action) == 0
+    status = json.loads(capsys.readouterr().out)["sessions"][0]
+    assert status["active"] is True
+    assert status["coverage"] == "uncovered"
+    assert status["cause"] == "no-provider"
+    assert host.provider.calls == []
+
+
+def test_status_recognizes_configured_provider_without_reading_it(host, capsys):
+    host.register(
+        "clients", "example", lambda table, root: Adapter(PaneSurface(Driver()))
+    )
+    host.health("faulted")
+
+    assert host.cli("status") == 0
+    status = json.loads(capsys.readouterr().out)["sessions"][0]
+    assert status["coverage"] == "covered"
+    assert host.provider.calls == []
+
+
 @pytest.mark.parametrize("state", ["raise", "unreadable", "skewed"])
 def test_failed_provider_does_not_block_others(host, state):
     bad, driver = Provider(state), Driver()
