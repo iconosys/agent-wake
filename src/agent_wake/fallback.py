@@ -370,6 +370,8 @@ class _Loop:
                 replay.record(
                     "source-state", now, provider=name, state="ok", cursor_gap=True
                 )
+                # Rescan from the reset cursor even if no new event arrives.
+                self._arm(now + _SOURCE_RETRY_S)
             for item in items:
                 key = item["source"], item["item_id"]
                 work = replay.work.get(key)
