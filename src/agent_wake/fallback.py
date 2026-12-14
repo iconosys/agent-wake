@@ -54,6 +54,7 @@ class Pause(TypedDict):
 
 _STATES = {"healthy", "degraded", "faulted", "unknown"}
 _GROUPS = ("clients", "channel_providers", "health_readers")
+_SOURCE_RETRY_S = 30
 _clock = time.time
 
 
@@ -362,6 +363,8 @@ class _Loop:
                 state, items, cursor = "unreadable", [], None
             if state != "ok":
                 replay.record("source-state", now, provider=name, state=state)
+                # A transient failure may recover without a filesystem doorbell.
+                self._arm(now + _SOURCE_RETRY_S)
                 continue
             if read.cursor_gap:
                 replay.record(
