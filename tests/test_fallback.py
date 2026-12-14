@@ -302,6 +302,29 @@ def test_failed_provider_does_not_block_others(host, state):
     assert host.journal.read()[-1]["event"] == "delivered"
 
 
+def test_transient_provider_failure_retries_without_a_doorbell(host, monkeypatch):
+    driver = Driver()
+    host.register(
+        "clients", "example", lambda table, root: Adapter(PaneSurface(driver))
+    )
+    host.provider.state = "raise"
+    waits = []
+
+    def advance(handles, timeout):
+        waits.append(timeout)
+        if len(waits) == 1:
+            assert timeout is not None and 0 < timeout <= 60
+            host.provider.state = "ok"
+            host.clock.now += timeout
+            return []
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(fallback, "wait_readable", advance)
+    assert host.cli(once=False) == 0
+    assert len(host.provider.calls) == 2
+    assert any(row["event"] == "delivered" for row in host.journal.read())
+
+
 def test_pause_expires_on_armed_deadline(host, monkeypatch):
     host.configure(
         extra="[fallback.pause]\nowner='operator'\nreason='maintenance'\n"
