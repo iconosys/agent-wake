@@ -373,9 +373,14 @@ class ReadableWaiter:
 
 
 class WakeSignal:
-    """Interrupt a native wait. POSIX pipes also work with network-denied sandboxes."""
+    """Interrupt a native wait. POSIX pipes also work with network-denied sandboxes.
+
+    ``close`` closes each end once and clears both, under the same lock ``notify`` and
+    ``consume`` take, so neither can reach a descriptor number another file has reused.
+    """
 
     def __init__(self):
+        self._lock = threading.Lock()
         self.sockets = os.name == "nt"
         if self.sockets:
             self.reader, self.writer = socket.socketpair()
@@ -388,21 +393,30 @@ class WakeSignal:
             os.set_blocking(self.writer, False)
 
     def notify(self):
-        with contextlib.suppress(BlockingIOError, OSError):
+        with self._lock, contextlib.suppress(BlockingIOError, OSError):
+            if self.writer is None:
+                return
             if self.sockets:
                 self.writer.send(b"1")
             else:
                 os.write(self.writer, b"1")
 
     def consume(self):
-        if self.sockets:
-            self.reader.recv(65536)
-        else:
-            os.read(self.reader, 65536)
+        with self._lock:
+            if self.reader is None:
+                raise OSError(errno.EBADF, os.strerror(errno.EBADF))
+            if self.sockets:
+                self.reader.recv(65536)
+            else:
+                os.read(self.reader, 65536)
 
     def close(self):
-        for handle in (self.reader, self.writer):
-            if self.sockets:
-                handle.close()
-            else:
-                os.close(handle)
+        with self._lock:
+            handles, self.reader, self.writer = (self.reader, self.writer), None, None
+            for handle in handles:
+                if handle is None:
+                    continue
+                if self.sockets:
+                    handle.close()
+                else:
+                    os.close(handle)
