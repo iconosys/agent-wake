@@ -188,6 +188,9 @@ record. The new tests add the rest of the suite.
 | A16 | Order, duplicates, empty sets and regular files are preserved | `test_readable_waiter.py::test_persistent_waiter_preserves_order_duplicates_empty_and_regular_files` | Moved |
 | A17 | `WakeSignal` makes its reader readable until consumed | `test_watch_records.py::test_given_a_wake_signal_when_notified_then_its_reader_is_readable_until_consumed` | New |
 | A18 | No module waits by sampling; the guard rejects each sampling form and allows the bounded ones | `test_no_sampling.py` (all 36 cases) | Moved (the guard's scan now covers this package) |
+| A19 | A closed `WakeSignal`'s notify leaves a file that reused its writer number untouched | `test_wake_signal.py::test_given_a_closed_signal_whose_writer_number_a_file_reused_when_notified_then_the_file_is_untouched` | New |
+| A20 | A second `WakeSignal.close` leaves descriptors that reused its numbers open | `test_wake_signal.py::test_given_a_closed_signal_whose_numbers_were_reused_when_closed_again_then_the_reusers_stay_open` | New |
+| A21 | A closed `WakeSignal`'s consume raises EBADF instead of reading a reused number | `test_wake_signal.py::test_given_a_closed_signal_whose_reader_number_was_reused_when_consumed_then_it_raises_bad_descriptor` | New |
 
 ## The command port and independence
 
