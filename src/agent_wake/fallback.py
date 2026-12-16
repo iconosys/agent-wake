@@ -509,6 +509,8 @@ class _Loop:
             for key, work in list(replay.work.items()):
                 if work.item is not None and not work.terminal:
                     self._deliver(replay, session, surfaces, key, work, _clock())
+            if self.providers:
+                self._arm(_clock() + _SOURCE_RETRY_S)
 
     def step(self, watches):
         handles = {

@@ -182,7 +182,9 @@ the state's `fallback-notify/` directory. Host providers and custom health reade
 publish a filesystem notification there when their inputs change, for example by
 atomically publishing a new doorbell file. With every event path healthy, the runner
 makes no channel or delivery calls. On an unhealthy path it reads
-providers at startup, after notifications and at an armed queue or pause deadline.
+providers at startup, after notifications, at an armed queue or pause deadline,
+and at least every 30 seconds while providers are configured. This bounded rescan
+recovers new items if a filesystem notification is missed.
 
 Providers return `agent-wake/item/1` records with a stable source and item ID and
 offset-aware timestamps. `ChannelRead.next_cursor` must be JSON-serializable. The

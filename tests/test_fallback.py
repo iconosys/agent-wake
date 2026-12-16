@@ -203,6 +203,36 @@ def test_healthy_loop_blocks_without_delivery_or_channel_reads(host, monkeypatch
     assert host.journal.read() == []
 
 
+def test_unhealthy_loop_rescans_for_new_mail_without_a_doorbell(host, monkeypatch):
+    driver = Driver()
+    host.register(
+        "clients", "example", lambda table, root: Adapter(PaneSurface(driver))
+    )
+    original = host.provider.pending
+
+    def pending(slug, cursor):
+        if not host.provider.calls:
+            host.provider.calls.append((slug, cursor))
+            return ChannelRead([], None)
+        return original(slug, cursor)
+
+    host.provider.pending = pending
+    waits = []
+
+    def advance(handles, timeout):
+        waits.append(timeout)
+        if len(waits) == 1:
+            assert timeout is not None and 0 < timeout <= 60
+            host.clock.now += timeout
+            return []
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(fallback, "wait_readable", advance)
+    assert host.cli(once=False) == 0
+    assert len(host.provider.calls) == 2
+    assert [call[0] for call in driver.calls].count("send") == 1
+
+
 def test_fallback_transitions_on_fault_and_off_on_health(host):
     assert host.cli() == 0
     host.health("healthy")
@@ -443,7 +473,7 @@ def test_pause_expires_on_armed_deadline(host, monkeypatch):
 
     monkeypatch.setattr(fallback, "wait_readable", advance)
     assert host.cli(once=False) == 0
-    assert waits == [10, None]
+    assert waits == [10, 30]
     assert host.provider.calls == [("demo", None)]
     assert host.journal.read()[0]["event"] == "fallback-on"
 
@@ -564,7 +594,7 @@ def test_running_fallback_arms_queue_expiry(host, monkeypatch):
 
     monkeypatch.setattr(fallback, "wait_readable", advance)
     assert host.cli(once=False) == 0
-    assert waits == [10, None]
+    assert waits == [10, 30]
     assert [call[0] for call in driver.calls] == ["ready", "send"]
     assert host.journal.read()[-1]["event"] == "delivered"
 
@@ -586,7 +616,7 @@ def test_native_health_change_wakes_continuous_run(host, monkeypatch):
 
     monkeypatch.setattr(fallback, "wait_readable", signal_then_wait)
     assert host.cli(once=False) == 0
-    assert 0 < calls[0] <= 300 and calls[1] is None
+    assert 0 < calls[0] <= 300 and calls[1] == 30
     assert host.provider.calls == [("demo", None)]
     assert host.journal.read()[0]["event"] == "fallback-on"
 
