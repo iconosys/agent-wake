@@ -283,6 +283,8 @@ class _Replay:
             elif event == "rung-failed" and detail.get("result") == "refused":
                 if work.queue and work.queue["detail"]["surface"] == detail["surface"]:
                     work.queue = None
+                if detail.get("cause") == "queue-command-unavailable":
+                    work.attempted.discard(detail["surface"])
             elif (
                 event == "rung-failed"
                 and detail.get("result") == "unknown"

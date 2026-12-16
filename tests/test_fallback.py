@@ -233,6 +233,43 @@ def test_unhealthy_loop_rescans_for_new_mail_without_a_doorbell(host, monkeypatc
     assert [call[0] for call in driver.calls].count("send") == 1
 
 
+def test_unavailable_codex_queue_is_retried_after_restart(host, monkeypatch):
+    host.configure(
+        client="codex",
+        extra="[fallback.clients.codex]\nqueue_command = ['queue-command']\n",
+    )
+    calls = []
+
+    def queue(*args, **kwargs):
+        calls.append(args)
+        if len(calls) == 1:
+            raise FileNotFoundError
+        return SimpleNamespace(returncode=0, stdout="accepted")
+
+    monkeypatch.setattr(codex.subprocess, "run", queue)
+    assert host.cli() == 0
+    assert host.cli() == 0
+    assert len(calls) == 2
+    assert any(row["event"] == "queued" for row in host.journal.read())
+
+
+def test_nonzero_queue_exit_is_not_retried_after_restart(host, monkeypatch):
+    host.configure(
+        client="codex",
+        extra="[fallback.clients.codex]\nqueue_command = ['queue-command']\n",
+    )
+    calls = []
+
+    def queue(*args, **kwargs):
+        calls.append(args)
+        return SimpleNamespace(returncode=1, stdout="")
+
+    monkeypatch.setattr(codex.subprocess, "run", queue)
+    assert host.cli() == 0
+    assert host.cli() == 0
+    assert len(calls) == 1
+
+
 def test_fallback_transitions_on_fault_and_off_on_health(host):
     assert host.cli() == 0
     host.health("healthy")
