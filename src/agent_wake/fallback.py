@@ -348,7 +348,7 @@ class _Loop:
         now = _clock()
         rows = []
         for session in self.sessions:
-            state = self._health(session.slug)
+            state, _ = self._health(session.slug)
             surfaces, cause = _surfaces(self.ladders[session.slug], session)
             if surfaces and not self.providers_configured:
                 cause = "no-provider"
@@ -369,15 +369,25 @@ class _Loop:
     def _health(self, slug):
         try:
             state = self.health.state(slug)
-            return state if state in _STATES else "unknown"
+            if state not in _STATES:
+                return "unknown", None
+            expiry = getattr(self.health, "expires_in", None)
+            if state == "healthy" and expiry is not None:
+                remaining = expiry(slug)
+                if not math.isfinite(remaining):
+                    raise ValueError("invalid health expiry")
+                return state, max(0, remaining)
+            return state, None
         except Exception:
-            return "unknown"
+            return "unknown", None
 
     def _observe(self, replay, session, surfaces, cause, now):
         cursors_path = replay.journal.path.with_name("fallback-cursors.json")
         try:
             cursors = _read_json(cursors_path)
-        except FileNotFoundError:
+            if not isinstance(cursors, dict):
+                cursors = {}
+        except (FileNotFoundError, ValueError, UnicodeDecodeError):
             cursors = {}
         updated = dict(cursors)
         for name, provider in self.providers.items():
@@ -484,17 +494,9 @@ class _Loop:
         paused = self.paused(now)
         self.next_due = None
         for session in self.sessions:
-            state = self._health(session.slug)
-            if state == "healthy" and (
-                expiry := getattr(self.health, "expires_in", None)
-            ):
-                try:
-                    remaining = expiry(session.slug)
-                    if not math.isfinite(remaining):
-                        raise ValueError("invalid health expiry")
-                    self._arm(now + max(0, remaining))
-                except (TypeError, ValueError, OSError):
-                    state = "unknown"
+            state, remaining = self._health(session.slug)
+            if remaining is not None:
+                self._arm(now + remaining)
             replay = self.replays[session.slug]
             replay.refresh()
             active = state != "healthy" and not paused
