@@ -755,3 +755,26 @@ def test_corrupt_cursor_rescans_and_preserves_delivery_dedup(host, contents):
     assert driver.calls == []
     assert json.loads(cursor.read_text()) == {"mail": "cursor-a"}
     assert [row["event"] for row in host.journal.read()].count("delivered") == 1
+
+
+def test_health_expiry_plugin_failure_runs_fallback(host, capsys):
+    class Reader:
+        def state(self, slug):
+            return "healthy"
+
+        def expires_in(self, slug):
+            raise RuntimeError("health service unavailable")
+
+    driver = Driver()
+    host.register(
+        "clients", "example", lambda table, root: Adapter(PaneSurface(driver))
+    )
+    host.register("health_readers", "remote", lambda table, root: Reader())
+    config = host.root.parent / "wake.toml"
+    config.write_text(
+        config.read_text().replace("providers", 'health_reader = "remote"\nproviders')
+    )
+    assert host.cli() == 0
+    assert host.provider.calls == [("demo", None)]
+    assert [call[0] for call in driver.calls] == ["ready", "send"]
+    assert json.loads(capsys.readouterr().out)["sessions"][0]["event_path"] == "unknown"
