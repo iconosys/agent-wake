@@ -377,7 +377,9 @@ class _Loop:
         cursors_path = replay.journal.path.with_name("fallback-cursors.json")
         try:
             cursors = _read_json(cursors_path)
-        except FileNotFoundError:
+            if not isinstance(cursors, dict):
+                cursors = {}
+        except (FileNotFoundError, ValueError, UnicodeDecodeError):
             cursors = {}
         updated = dict(cursors)
         for name, provider in self.providers.items():

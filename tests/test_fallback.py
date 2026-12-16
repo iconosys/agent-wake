@@ -738,3 +738,20 @@ def test_parity_lists_each_fallback_acceptance_criterion():
                 and node.name == (test_name if sep else name)
                 for node in tree.body
             )
+
+
+@pytest.mark.parametrize("contents", [b"{broken", b"null", b"[]"])
+def test_corrupt_cursor_rescans_and_preserves_delivery_dedup(host, contents):
+    driver = Driver()
+    host.register(
+        "clients", "example", lambda table, root: Adapter(PaneSurface(driver))
+    )
+    host.journal.append("delivered", {"source": "mail", "item_id": "a"}, at=stamp(99))
+    cursor = host.journal.path.with_name("fallback-cursors.json")
+    cursor.write_bytes(contents)
+
+    assert host.cli() == 0
+    assert host.provider.calls == [("demo", None)]
+    assert driver.calls == []
+    assert json.loads(cursor.read_text()) == {"mail": "cursor-a"}
+    assert [row["event"] for row in host.journal.read()].count("delivered") == 1
